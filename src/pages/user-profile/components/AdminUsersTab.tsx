@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ArrowRightLeft, Building2, CalendarDays, Edit3, MapPin, RefreshCw, Search, Trash2, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +11,7 @@ import { TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import Pagination from "@/components/Pagination";
 import type { BulkBusinessOwnershipTransferResult } from "@/services/ownership";
+import { getAdminUserRelation } from "@/pages/user-profile/hooks/useAdminUsers";
 import type {
   AdminUserProfileUpdates,
   AdminUserRecord,
@@ -74,7 +75,33 @@ export default function AdminUsersTab({
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
   const [transferringBusinessId, setTransferringBusinessId] = useState<string | null>(null);
   const [selectedBusinessIds, setSelectedBusinessIds] = useState<Set<string>>(() => new Set());
+  const [relationPages, setRelationPages] = useState({ businesses: 1, events: 1 });
+  const [relationTotals, setRelationTotals] = useState({ businesses: 0, events: 0 });
+  const [relationLoading, setRelationLoading] = useState(false);
+  const [relationError, setRelationError] = useState("");
+  const [relationRevision, setRelationRevision] = useState(0);
+  const selectedId = selectedUser?.id;
+  useEffect(() => {
+    if (!selectedId) return;
+    let active = true;
+    setRelationLoading(true);
+    setRelationError("");
+    void Promise.all([
+      getAdminUserRelation(selectedId, "businesses", relationPages.businesses),
+      getAdminUserRelation(selectedId, "events", relationPages.events),
+    ]).then(([businesses, events]) => {
+      if (!active) return;
+      setSelectedUser(current => current?.id === selectedId ? {
+        ...current, businesses: businesses.items, events: events.items,
+      } : current);
+      setRelationTotals({ businesses: businesses.total, events: events.total });
+    }).catch(() => {
+      if (active) setRelationError("Não foi possível carregar os detalhes vinculados.");
+    }).finally(() => { if (active) setRelationLoading(false); });
+    return () => { active = false; };
+  }, [selectedId, relationPages, relationRevision]);
   const [transferringBulk, setTransferringBulk] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
 
 
   const handleTransferBusiness = async (businessId: string, businessName: string) => {
@@ -88,6 +115,7 @@ export default function AdminUsersTab({
     setTransferringBusinessId(businessId);
     try {
       await onTransferBusinessOwnership(businessId);
+      setRelationRevision(n => n + 1);
       setSelectedUser((current) =>
         current
           ? { ...current, businesses: current.businesses.filter((business) => business.id !== businessId) }
@@ -107,9 +135,7 @@ export default function AdminUsersTab({
 
   const handleBulkTransfer = async () => {
     if (!selectedUser || selectedUser.id === adminUserId || transferringBulk) return;
-    const businessIds = selectedUser.businesses
-      .filter((business) => selectedBusinessIds.has(business.id))
-      .map((business) => business.id);
+    const businessIds = [...selectedBusinessIds];
     if (businessIds.length === 0) return;
 
     const confirmed = window.confirm(
@@ -120,6 +146,7 @@ export default function AdminUsersTab({
     setTransferringBulk(true);
     try {
       const result = await onTransferBusinessOwnershipBulk(selectedUser.id, businessIds);
+      setRelationRevision(n => n + 1);
       const transferredIds = new Set(result.transferredBusinessIds);
       const conflictingIds = new Set(result.conflictingBusinessIds || []);
       const removedIds = new Set([...transferredIds, ...conflictingIds]);
@@ -193,6 +220,8 @@ export default function AdminUsersTab({
 
   const openUserDetails = (user: AdminUserRecord) => {
     setSelectedBusinessIds(new Set());
+    setRelationPages({ businesses: 1, events: 1 });
+    setRelationTotals({ businesses: user.businessCount, events: user.eventCount });
     setSelectedUser(user);
   };
 
@@ -269,12 +298,12 @@ export default function AdminUsersTab({
                     <div className="grid grid-cols-2 gap-3 text-center text-xs text-muted-foreground lg:w-[200px]">
                       <div className="rounded-lg bg-secondary/60 p-2">
                         <Building2 className="mx-auto mb-1 h-4 w-4 text-primary" />
-                        <strong className="block text-base text-foreground">{user.businesses.length}</strong>
+                        <strong className="block text-base text-foreground">{user.businessCount}</strong>
                         negócios
                       </div>
                       <div className="rounded-lg bg-secondary/60 p-2">
                         <CalendarDays className="mx-auto mb-1 h-4 w-4 text-primary" />
-                        <strong className="block text-base text-foreground">{user.events.length}</strong>
+                        <strong className="block text-base text-foreground">{user.eventCount}</strong>
                         eventos
                       </div>
                     </div>
@@ -339,28 +368,35 @@ export default function AdminUsersTab({
 
                 <section>
                   <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <h3 className="font-semibold">Negócios ({selectedUser.businesses.length})</h3>
-                    {selectedUser.businesses.length > 0 && selectedUser.id !== adminUserId ? (
+                    <h3 className="font-semibold">Negócios ({relationTotals.businesses})</h3>
+                    {relationTotals.businesses > 0 && selectedUser.id !== adminUserId ? (
                       <label className="flex cursor-pointer items-center gap-2 text-sm text-muted-foreground">
                         <input
                           type="checkbox"
                           className="h-4 w-4 accent-primary"
-                          checked={selectedUser.businesses.every((business) => selectedBusinessIds.has(business.id))}
-                          disabled={transferringBulk || Boolean(transferringBusinessId)}
-                          onChange={(event) => {
-                            const checked = event.currentTarget.checked;
-                            setSelectedBusinessIds((current) => {
-                              const next = new Set(current);
-                              for (const business of selectedUser.businesses) {
-                                if (checked) next.add(business.id);
-                                else next.delete(business.id);
+                          checked={relationTotals.businesses > 0 && selectedBusinessIds.size === relationTotals.businesses}
+                          disabled={transferringBulk || selectingAll || Boolean(transferringBusinessId)}
+                          onChange={async (event) => {
+                            if (!event.currentTarget.checked) { setSelectedBusinessIds(new Set()); return; }
+                            if (relationTotals.businesses > 500) {
+                              toast.error("Selecione até 500 negócios por transferência.");
+                              return;
+                            }
+                            setSelectingAll(true);
+                            try {
+                              const ids = new Set<string>();
+                              for (let page = 1; page <= Math.ceil(relationTotals.businesses / 25); page++) {
+                                const result = await getAdminUserRelation(selectedUser.id, "businesses", page);
+                                result.items.forEach(item => ids.add(item.id));
                               }
-                              return next;
-                            });
+                              setSelectedBusinessIds(ids);
+                            } catch {
+                              toast.error("Não foi possível selecionar todos os negócios.");
+                            } finally { setSelectingAll(false); }
                           }}
                           aria-label="Selecionar todos os negócios deste usuário"
                         />
-                        Selecionar todos
+                        {selectingAll ? "Selecionando..." : "Selecionar todos"}
                       </label>
                     ) : null}
                   </div>
@@ -384,7 +420,9 @@ export default function AdminUsersTab({
                     </div>
                   ) : null}
 
-                  {selectedUser.businesses.length === 0 ? (
+                  {relationError ? <Button onClick={() => setRelationRevision(n => n + 1)}>Tentar novamente</Button>
+                    : relationLoading ? <p role="status">Carregando detalhes...</p>
+                    : selectedUser.businesses.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Nenhum negócio vinculado.</p>
                   ) : (
                     <div className="space-y-2">
@@ -436,10 +474,13 @@ export default function AdminUsersTab({
                       ))}
                     </div>
                   )}
+                  {relationTotals.businesses > 25 && <Pagination currentPage={relationPages.businesses}
+                    totalPages={Math.ceil(relationTotals.businesses / 25)}
+                    onPageChange={page => setRelationPages(p => ({ ...p, businesses: page }))} />}
                 </section>
 
                 <section>
-                  <h3 className="mb-2 font-semibold">Eventos ({selectedUser.events.length})</h3>
+                  <h3 className="mb-2 font-semibold">Eventos ({relationTotals.events})</h3>
                   {selectedUser.events.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Nenhum evento vinculado.</p>
                   ) : (
@@ -453,6 +494,9 @@ export default function AdminUsersTab({
                       ))}
                     </div>
                   )}
+                  {relationTotals.events > 25 && <Pagination currentPage={relationPages.events}
+                    totalPages={Math.ceil(relationTotals.events / 25)}
+                    onPageChange={page => setRelationPages(p => ({ ...p, events: page }))} />}
                 </section>
               </div>
             </>

@@ -52,6 +52,8 @@ export type AdminUserRecord = {
   };
   businesses: AdminUserBusiness[];
   events: AdminUserEvent[];
+  businessCount: number;
+  eventCount: number;
 };
 
 export type AdminUserProfileUpdates = {
@@ -72,6 +74,13 @@ type AdminUsersResponse = {
   totalPages: number;
   error?: unknown;
 };
+
+export async function getAdminUserRelation(id: string, relation: "businesses" | "events", page: number) {
+  const params = new URLSearchParams({ id, relation, page: String(page) });
+  return adminRequest("/api/admin-users?" + params.toString()) as Promise<{
+    items: Array<AdminUserBusiness & AdminUserEvent>; total: number; pageSize: number;
+  }>;
+}
 
 async function adminRequest(path: string, init: RequestInit = {}) {
   const {
@@ -141,7 +150,7 @@ export function useAdminUsers({ enabled }: UseAdminUsersOptions) {
         const payload = (await adminRequest("/api/admin-users?" + params.toString())) as AdminUsersResponse;
         if (!active) return;
         setError(null);
-        setUsers(payload.users || []);
+        setUsers((payload.users || []).map(user => ({ ...user, businesses: [], events: [] })));
         setTotal(Number(payload.total || 0));
         setTotalPages(Math.max(1, Number(payload.totalPages || 1)));
         if (payload.page && payload.page !== page) setPage(payload.page);

@@ -25,6 +25,13 @@ O registro deve ser objetivo, auditavel e escrito em ordem cronologica reversa.
 
 ## Entradas
 
+### 2026-12-14 20:23:00 -05:00
+
+- Etapa 3: substituir a montagem integral de usuarios por resumo paginado no banco e detalhes relacionados sob demanda. Preservar autenticacao administrativa e transferencias. A RPC sera restrita ao service_role; migration necessaria antes da publicacao. Risco: busca e selecao em lote devem continuar consistentes entre paginas.
+
+- Implementado localmente: migration 00070 cria admin_user_directory com acesso exclusivo ao service_role; API consulta resumo e contagens, e busca negocios e eventos por usuario em paginas de 25. Interface pagina detalhes e preserva selecao entre paginas, limitada a 500 negocios por transferencia.
+- Validacao: TypeScript, 203 testes existentes, ESLint e diff check passaram. Corpo SQL executado somente para leitura no banco atual com busca Lisboa e limite 2; retornou 1 resultado. Migration nao aplicada nem login administrativo testado. Publicacao em dev usa fallback legado se RPC ausente; a otimizacao da lista depende de aplicar 00070 no Supabase correspondente. Validar permissoes e transferencia antes de producao.
+
 ### 2026-12-14 20:16:00 -05:00
 
 - Etapa 2: paginar negocios administrativos e proprios no banco, com busca e contagem no servidor. Manter detalhes e acoes dos cards; preservar o catalogo usado por outras ferramentas e os fluxos de eventos e avaliacoes. Risco: estados de busca e atualizacoes concorrentes exigem controle de respostas antigas. Sem alteracao de schema prevista.

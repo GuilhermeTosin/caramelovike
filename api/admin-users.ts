@@ -1,8 +1,8 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { createClient } from "@supabase/supabase-js";
 import {
-  chunkValues,
   fetchAllPages,
+  chunkValues,
   findBusinessOwnershipConflicts,
   normalizeBusinessIds,
   requireTransferredBusinessOwner,
@@ -47,21 +47,6 @@ type UserRelationBusiness = {
   state_code: string | null;
   moderation_status?: string | null;
   created_at: string;
-};
-
-type UserRelationEvent = {
-  id: string;
-  owner_id: string;
-  business_id: string | null;
-  title: string;
-  description: string;
-  date: string;
-  location: string;
-  is_free: boolean;
-  price: string;
-  status: string;
-  created_at: string;
-  updated_at: string;
 };
 
 type ProfileRow = {
@@ -125,6 +110,7 @@ function getQueryValue(value: string | string[] | undefined): string {
   return Array.isArray(value) ? String(value[0] || "") : String(value || "");
 }
 
+
 function normalizeSearchValue(value: unknown): string {
   return String(value || "")
     .normalize("NFD")
@@ -132,7 +118,6 @@ function normalizeSearchValue(value: unknown): string {
     .toLowerCase()
     .trim();
 }
-
 function normalizeRole(value: unknown): UserRole {
   const role = String(value || "").trim().toLowerCase();
   if (role === "admin" || role === "editor") return role;
@@ -197,30 +182,6 @@ async function fetchJson<T>(
   return (await response.json()) as T;
 }
 
-async function fetchAllRestRows<T>(config: SupabaseConfig, path: string): Promise<T[]> {
-  return fetchAllPages(async (start, end) => {
-    const response = await fetchResponse(config, path, {
-      headers: {
-        "Range-Unit": "items",
-        Range: `${start}-${end}`,
-        Prefer: "count=exact",
-      },
-    });
-    const contentRange = response.headers.get("content-range") || "";
-    const totalSeparator = contentRange.lastIndexOf("/");
-    const totalValue = totalSeparator >= 0 ? contentRange.slice(totalSeparator + 1).trim() : "";
-    const total = totalValue ? Number(totalValue) : Number.NaN;
-    if (!Number.isSafeInteger(total) || total < 0) {
-      throw new Error("Supabase não informou o total de negócios na resposta paginada.");
-    }
-
-    const items = await response.json();
-    if (!Array.isArray(items)) {
-      throw new Error("Supabase retornou uma página de negócios em formato inválido.");
-    }
-    return { items: items as T[], total };
-  }, REST_PAGE_SIZE);
-}
 
 async function getAuthenticatedUser(config: SupabaseConfig, token: string): Promise<AuthUser | null> {
   if (!token) return null;
@@ -279,83 +240,6 @@ async function listAuthUsers(config: SupabaseConfig): Promise<AuthUser[]> {
   return users;
 }
 
-function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
-  const grouped = new Map<string, T[]>();
-  for (const item of items) {
-    const groupKey = key(item);
-    const current = grouped.get(groupKey) || [];
-    current.push(item);
-    grouped.set(groupKey, current);
-  }
-  return grouped;
-}
-
-async function loadUserRecords(config: SupabaseConfig) {
-  const [authUsers, profiles, businesses, events] = await Promise.all([
-    listAuthUsers(config),
-    fetchJson<ProfileRow[]>(config, "/rest/v1/profiles?select=*&limit=10000"),
-    fetchAllRestRows<UserRelationBusiness>(
-      config,
-      "/rest/v1/businesses?select=id,owner_id,name,slug,city,state,country,country_code,state_code,moderation_status,created_at&order=created_at.desc,id.asc",
-    ),
-    fetchJson<UserRelationEvent[]>(
-      config,
-      "/rest/v1/events?select=id,owner_id,business_id,title,description,date,location,is_free,price,status,created_at,updated_at&limit=10000&order=created_at.desc",
-    ),
-  ]);
-
-  const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
-  const businessesByOwner = groupBy(businesses, (business) => business.owner_id);
-  const eventsByOwner = groupBy(events, (event) => event.owner_id);
-
-  return authUsers.map((authUser) => {
-    const profile = profilesById.get(authUser.id);
-    const userBusinesses = businessesByOwner.get(authUser.id) || [];
-    const userEvents = eventsByOwner.get(authUser.id) || [];
-    const metadata = authUser.user_metadata || {};
-
-    const record = {
-      id: authUser.id,
-      email: authUser.email || "",
-      name: profile?.name || String(metadata.name || ""),
-      bio: profile?.bio || "",
-      phone: profile?.phone || authUser.phone || "",
-      location: profile?.location || "",
-      avatar: profile?.avatar || "",
-      role: normalizeRole(profile?.role),
-      createdAt: profile?.created_at || authUser.created_at || "",
-      auth: {
-        createdAt: authUser.created_at || "",
-        updatedAt: authUser.updated_at || "",
-        lastSignInAt: authUser.last_sign_in_at || "",
-        emailConfirmedAt: authUser.email_confirmed_at || "",
-      },
-      businesses: userBusinesses,
-      events: userEvents,
-    };
-
-    const searchable = normalizeSearchValue(
-      [
-        record.email,
-        record.name,
-        record.bio,
-        record.phone,
-        record.location,
-        ...userBusinesses.flatMap((business) => [
-          business.name,
-          business.city,
-          business.state,
-          business.country,
-          business.country_code,
-          business.state_code,
-        ]),
-        ...userEvents.flatMap((event) => [event.title, event.description, event.location, event.status]),
-      ].join(" "),
-    );
-
-    return { record, searchable };
-  });
-}
 
 function parseBody(req: VercelRequest): Record<string, unknown> {
   if (typeof req.body === "string") {
@@ -638,20 +522,66 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!admin) return jsonError(res, 403, "Acesso restrito ao administrador autorizado.");
 
     if (req.method === "GET") {
-      const search = normalizeSearchValue(getQueryValue(req.query.search));
+      const id = getQueryValue(req.query.id).trim();
+      if (id) {
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+          return jsonError(res, 400, "Usuário inválido.");
+        }
+        const relation = getQueryValue(req.query.relation);
+        if (relation !== "businesses" && relation !== "events") return jsonError(res, 400, "Relação inválida.");
+        const raw = Number(getQueryValue(req.query.page)) || 1;
+        const page = Math.min(1000000, Math.max(1, Number.isFinite(raw) ? Math.floor(raw) : 1));
+        const size = 25;
+        const select = relation === "businesses"
+          ? "id,owner_id,name,slug,city,state,country,country_code,state_code,moderation_status,created_at"
+          : "id,owner_id,business_id,title,description,date,location,is_free,price,status,created_at,updated_at";
+        const response = await fetchResponse(admin.config,
+          `/rest/v1/${relation}?select=${select}&owner_id=eq.${id}&order=created_at.desc,id.desc`, {
+          headers: { Range: `${(page - 1) * size}-${page * size - 1}`, Prefer: "count=exact" },
+        });
+        const total = Number((response.headers.get("content-range") || "").split("/").pop());
+        return res.status(200).json({ ok: true, items: await response.json(), total, page, pageSize: size });
+      }
+      const search = getQueryValue(req.query.search).trim().slice(0, 200);
       const rawPage = Number(getQueryValue(req.query.page));
-      const rawPageSize = Number(getQueryValue(req.query.pageSize));
+      const rawPageSize = Number(getQueryValue(req.query.pageSize) || DEFAULT_PAGE_SIZE);
       const pageSize = Math.min(
         MAX_PAGE_SIZE,
         Math.max(1, Number.isFinite(rawPageSize) ? Math.floor(rawPageSize) : DEFAULT_PAGE_SIZE),
       );
-      const requestedPage = Math.max(1, Number.isFinite(rawPage) ? Math.floor(rawPage) : 1);
-      const records = await loadUserRecords(admin.config);
-      const filtered = search ? records.filter((item) => item.searchable.includes(search)) : records;
-      const total = filtered.length;
+      const requestedPage = Math.min(1000000, Math.max(1, Number.isFinite(rawPage) ? Math.floor(rawPage) : 1));
+      const requestedOffset = (requestedPage - 1) * pageSize;
+      let legacyDirectory = false;
+      const directory = await fetchJson<{ total: number; users: unknown[] }>(
+        admin.config, "/rest/v1/rpc/admin_user_directory", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ p_search: search, p_offset: requestedOffset, p_limit: pageSize }),
+        },
+      ).catch(async (error: unknown) => {
+        if (!(error instanceof Error) || !/Supabase 404 em \/rest\/v1\/rpc\/admin_user_directory/.test(error.message)) throw error;
+        legacyDirectory = true;
+        const records = await loadUserRecords(admin.config);
+        const filtered = search ? records.filter(item => item.searchable.includes(normalizeSearchValue(search))) : records;
+        const page = Math.min(requestedPage, Math.max(1, Math.ceil(filtered.length / pageSize)));
+        return {
+          total: filtered.length,
+          users: filtered.slice((page - 1) * pageSize, page * pageSize).map(({ record }) => ({
+            ...record, businessCount: record.businesses.length, eventCount: record.events.length,
+            businesses: [], events: [],
+          })),
+        };
+      });
+      const total = directory.total;
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
       const page = Math.min(requestedPage, totalPages);
-      const start = (page - 1) * pageSize;
+      // If the requested page disappeared after deletion, fetch the last page.
+      const users = page === requestedPage || legacyDirectory ? directory.users : (await fetchJson<{ users: unknown[] }>(
+        admin.config, "/rest/v1/rpc/admin_user_directory", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ p_search: search, p_offset: (page - 1) * pageSize, p_limit: pageSize }),
+        },
+      )).users;
 
       return res.status(200).json({
         ok: true,
@@ -659,7 +589,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         pageSize,
         total,
         totalPages,
-        users: filtered.slice(start, start + pageSize).map((item) => item.record),
+        users,
       });
     }
 
@@ -738,4 +668,106 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.error("[admin-users]", error);
     return jsonError(res, 500, error instanceof Error ? error.message : "Erro ao carregar usuários.");
   }
+}
+async function fetchAllRestRows<T>(config: SupabaseConfig, path: string): Promise<T[]> {
+  return fetchAllPages(async (start, end) => {
+    const response = await fetchResponse(config, path, {
+      headers: {
+        "Range-Unit": "items",
+        Range: `${start}-${end}`,
+        Prefer: "count=exact",
+      },
+    });
+    const contentRange = response.headers.get("content-range") || "";
+    const totalSeparator = contentRange.lastIndexOf("/");
+    const totalValue = totalSeparator >= 0 ? contentRange.slice(totalSeparator + 1).trim() : "";
+    const total = totalValue ? Number(totalValue) : Number.NaN;
+    if (!Number.isSafeInteger(total) || total < 0) {
+      throw new Error("Supabase não informou o total de negócios na resposta paginada.");
+    }
+
+    const items = await response.json();
+    if (!Array.isArray(items)) {
+      throw new Error("Supabase retornou uma página de negócios em formato inválido.");
+    }
+    return { items: items as T[], total };
+  }, REST_PAGE_SIZE);
+}
+
+function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const item of items) {
+    const groupKey = key(item);
+    const current = grouped.get(groupKey) || [];
+    current.push(item);
+    grouped.set(groupKey, current);
+  }
+  return grouped;
+}
+
+async function loadUserRecords(config: SupabaseConfig) {
+  const [authUsers, profiles, businesses, events] = await Promise.all([
+    listAuthUsers(config),
+    fetchJson<ProfileRow[]>(config, "/rest/v1/profiles?select=*&limit=10000"),
+    fetchAllRestRows<UserRelationBusiness>(
+      config,
+      "/rest/v1/businesses?select=id,owner_id,name,slug,city,state,country,country_code,state_code,moderation_status,created_at&order=created_at.desc,id.asc",
+    ),
+    fetchJson<UserRelationEvent[]>(
+      config,
+      "/rest/v1/events?select=id,owner_id,business_id,title,description,date,location,is_free,price,status,created_at,updated_at&limit=10000&order=created_at.desc",
+    ),
+  ]);
+
+  const profilesById = new Map(profiles.map((profile) => [profile.id, profile]));
+  const businessesByOwner = groupBy(businesses, (business) => business.owner_id);
+  const eventsByOwner = groupBy(events, (event) => event.owner_id);
+
+  return authUsers.map((authUser) => {
+    const profile = profilesById.get(authUser.id);
+    const userBusinesses = businessesByOwner.get(authUser.id) || [];
+    const userEvents = eventsByOwner.get(authUser.id) || [];
+    const metadata = authUser.user_metadata || {};
+
+    const record = {
+      id: authUser.id,
+      email: authUser.email || "",
+      name: profile?.name || String(metadata.name || ""),
+      bio: profile?.bio || "",
+      phone: profile?.phone || authUser.phone || "",
+      location: profile?.location || "",
+      avatar: profile?.avatar || "",
+      role: normalizeRole(profile?.role),
+      createdAt: profile?.created_at || authUser.created_at || "",
+      auth: {
+        createdAt: authUser.created_at || "",
+        updatedAt: authUser.updated_at || "",
+        lastSignInAt: authUser.last_sign_in_at || "",
+        emailConfirmedAt: authUser.email_confirmed_at || "",
+      },
+      businesses: userBusinesses,
+      events: userEvents,
+    };
+
+    const searchable = normalizeSearchValue(
+      [
+        record.email,
+        record.name,
+        record.bio,
+        record.phone,
+        record.location,
+        ...userBusinesses.flatMap((business) => [
+          business.name,
+          business.city,
+          business.state,
+          business.country,
+          business.country_code,
+          business.state_code,
+        ]),
+        ...userEvents.flatMap((event) => [event.title, event.description, event.location, event.status]),
+      ].join(" "),
+    );
+
+    return { record, searchable };
+  });
 }
