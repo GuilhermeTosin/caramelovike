@@ -25,6 +25,12 @@ O registro deve ser objetivo, auditavel e escrito em ordem cronologica reversa.
 
 ## Entradas
 
+### 2026-12-14 20:16:00 -05:00
+
+- Etapa 2: paginar negocios administrativos e proprios no banco, com busca e contagem no servidor. Manter detalhes e acoes dos cards; preservar o catalogo usado por outras ferramentas e os fluxos de eventos e avaliacoes. Risco: estados de busca e atualizacoes concorrentes exigem controle de respostas antigas. Sem alteracao de schema prevista.
+- Concluido localmente: getProfileBusinessPage aplica filtro, ordenacao estavel, contagem e range de 5 registros no Supabase. Lista administrativa usa colunas resumidas; itens proprios recebem os dados necessarios aos modais apenas na pagina atual. useBusinessPage controla busca com debounce, pagina, erros, recarga e descarte de respostas antigas. As demais ferramentas mantem o catalogo anterior.
+- Validacao: npm run verify (203 testes em 37 arquivos), ESLint e git diff --check passaram. Sem migration. Sem teste autenticado de ponta a ponta; validar edicao de cardapio, exclusao e busca em staging antes de producao. Nao publicado.
+
 ### 2026-12-14 20:04:10 -05:00
 
 - Etapa 1: limitar as leituras do perfil a aba ativa, preservando os avisos globais e os dados compartilhados por negocios, eventos e avaliacoes. Sem migration ou mudanca na paginacao.

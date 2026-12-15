@@ -7,10 +7,14 @@ describe("profile tab data dependencies", () => {
       expect(profileTabData(tab, true)).toEqual({ owned: false, catalog: false });
     },
   );
-  it.each(["negocios", "eventos", "avaliacoes"])("%s uses the owner's list", tab => {
+  it.each(["eventos", "avaliacoes"])("%s uses the owner's list", tab => {
     expect(profileTabData(tab, true)).toEqual({ owned: true, catalog: false });
   });
-  it.each(["todos-negocios", "ownership", "verificacoes", "destaques", "busca", "qualidade"])(
+  it("loads paginated business tabs without the full inventory", () => {
+    expect(profileTabData("negocios", true)).toEqual({ owned: false, catalog: false });
+    expect(profileTabData("todos-negocios", true)).toEqual({ owned: false, catalog: false });
+  });
+  it.each(["ownership", "verificacoes", "destaques", "busca", "qualidade"])(
     "%s shares the admin catalog only for administrators", tab => {
       expect(profileTabData(tab, true).catalog).toBe(true);
       expect(profileTabData(tab, false).catalog).toBe(false);

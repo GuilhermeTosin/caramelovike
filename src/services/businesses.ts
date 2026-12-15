@@ -1707,11 +1707,15 @@ export async function getBusinessesByOwner(ownerId: string): Promise<BusinessFro
     .order("created_at", { ascending: false });
 
   if (!data) return [];
-  const { data: profile } = await supabase
+  return enrichOwnedBusinessRows(data as Business[], ownerId);
+}
+
+async function enrichOwnedBusinessRows(data: Business[], ownerId: string): Promise<BusinessFrontend[]> {
+  const { data: profile } = ownerId ? await supabase
     .from("public_profiles")
     .select("name")
     .eq("id", ownerId)
-    .maybeSingle();
+    .maybeSingle() : { data: null };
 
   const businessIds = (data as Business[]).map((b) => b.id);
   let reviewsByBusinessId = new Map<string, Review[]>();
@@ -1772,6 +1776,39 @@ export async function getBusinessesByOwner(ownerId: string): Promise<BusinessFro
       includeOwnerDetails: true,
     });
   });
+}
+
+export const PROFILE_BUSINESS_PAGE_SIZE = 5;
+
+export async function getProfileBusinessPage(options: {
+  ownerId?: string;
+  page: number;
+  search: string;
+}): Promise<{ items: BusinessFrontend[]; total: number }> {
+  const { ownerId, page } = options;
+  const columns = ownerId ? "*" : "id,name,slug,category_id,logo_url,city,city_slug,state,country,country_code,state_code,moderation_status,created_at,updated_at";
+  let query = supabase.from("businesses").select(columns, { count: "exact" });
+  query = ownerId
+    ? query.eq("owner_id", ownerId)
+    : query.or("moderation_status.eq.approved,moderation_status.is.null");
+  const search = options.search.trim().replace(/[%,()*"\\]/g, " ").trim();
+  if (search) {
+    const pattern = `%${search}%`;
+    query = query.or(["name", "city", "country", "country_code"].map(field => `${field}.ilike.${pattern}`).join(","));
+  }
+  const start = (Math.max(1, page) - 1) * PROFILE_BUSINESS_PAGE_SIZE;
+  const { data, count, error } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(start, start + PROFILE_BUSINESS_PAGE_SIZE - 1);
+  if (error) throw error;
+  const rows = (data || []) as unknown as Business[];
+  return {
+    items: ownerId
+      ? (rows.length ? await enrichOwnedBusinessRows(rows, ownerId) : [])
+      : rows.map(row => toFrontend(row)),
+    total: count || 0,
+  };
 }
 
 export type BusinessCreationEligibility = {

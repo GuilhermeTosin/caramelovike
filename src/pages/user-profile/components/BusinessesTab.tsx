@@ -17,6 +17,9 @@ import { getHomeContent } from "@/data/homeContent";
 import { getCountryDisplayName } from "@/lib/locales";
 
 type BusinessesTabProps = {
+  error: string;
+  onRetry: () => void;
+  total: number;
   loadingMyBusinesses: boolean;
   myBusinesses: BusinessFrontend[];
   paginatedMyBusinesses: BusinessFrontend[];
@@ -104,6 +107,9 @@ function BusinessContentButton({
   );
 }
 export default function BusinessesTab({
+  error,
+  onRetry,
+  total,
   loadingMyBusinesses,
   myBusinesses,
   paginatedMyBusinesses,
@@ -125,7 +131,7 @@ export default function BusinessesTab({
 }: BusinessesTabProps) {
   const homeText = getHomeContent();
   const hasActiveBusiness = myBusinesses.some((business) => business.moderationStatus !== "rejected");
-  const canCreateBusiness = canManageMultipleBusinesses || !hasActiveBusiness;
+  const canCreateBusiness = canManageMultipleBusinesses || (!loadingMyBusinesses && !error && !myBusinessesSearch.trim() && total === 0 && !hasActiveBusiness);
   return (
     <TabsContent value="negocios" className="mt-0">
       <div className="mb-8 rounded-2xl border border-border/70 bg-card/70 p-4 shadow-sm sm:p-5">
@@ -157,21 +163,23 @@ export default function BusinessesTab({
           />
         </div>
       </div>
-      {loadingMyBusinesses && myBusinesses.length === 0 ? (
+      {error ? (
+        <Card className="p-8 text-center"><p>{error}</p><Button onClick={onRetry}>Tentar novamente</Button></Card>
+      ) : loadingMyBusinesses && myBusinesses.length === 0 ? (
         <Card className="border-border p-8 text-center">
           <Store className="mx-auto mb-3 h-12 w-12 animate-pulse text-muted-foreground/30" />
           <p className="mb-1 text-muted-foreground">{"Carregando seus negócios..."}</p>
         </Card>
-      ) : myBusinesses.length === 0 ? (
+      ) : myBusinesses.length === 0 && !myBusinessesSearch.trim() ? (
         <Card className="border-border p-8 text-center">
           <Store className="mx-auto mb-3 h-12 w-12 text-muted-foreground/30" />
           <p className="mb-4 text-muted-foreground">{"Você ainda não cadastrou nenhum negócio."}</p>
-          <Link to={"/negocio/wizard"}>
+          {!myBusinessesSearch.trim() && canCreateBusiness && <Link to={"/negocio/wizard"}>
             <Button>
               <Plus className="mr-2 h-4 w-4" />
               {"Cadastrar negócio"}
             </Button>
-          </Link>
+          </Link>}
         </Card>
       ) : filteredMyBusinesses.length === 0 ? (
         <Card className="border-border p-8 text-center">

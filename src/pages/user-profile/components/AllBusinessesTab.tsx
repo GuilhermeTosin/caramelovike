@@ -13,6 +13,9 @@ import { DEFAULT_BUSINESS_LOGO } from "@/lib/images";
 import type { BusinessFrontend } from "@/types/database";
 
 type AllBusinessesTabProps = {
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
   filteredAllBusinesses: BusinessFrontend[];
   paginatedAllBusinesses: BusinessFrontend[];
   allBusinessesSearch: string;
@@ -25,6 +28,9 @@ type AllBusinessesTabProps = {
 };
 
 export default function AllBusinessesTab({
+  loading,
+  error,
+  onRetry,
   filteredAllBusinesses,
   paginatedAllBusinesses,
   allBusinessesSearch,
@@ -52,7 +58,11 @@ export default function AllBusinessesTab({
           </div>
         </div>
 
-        {filteredAllBusinesses.length === 0 ? (
+        {error ? (
+          <Card className="p-8 text-center"><p>{error}</p><Button onClick={onRetry}>Tentar novamente</Button></Card>
+        ) : loading && filteredAllBusinesses.length === 0 ? (
+          <Card className="p-8 text-center" role="status">Carregando negócios...</Card>
+        ) : filteredAllBusinesses.length === 0 ? (
           <Card className="p-8 text-center border-border">
             <Store className="w-10 h-10 text-muted-foreground/30 mx-auto mb-3" />
             <p className="text-muted-foreground">Nenhum negócio encontrado com esse filtro.</p>

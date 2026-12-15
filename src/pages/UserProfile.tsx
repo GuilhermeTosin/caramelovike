@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { profileTabData } from "./user-profile/tabData";
+import { useBusinessPage } from "./user-profile/hooks/useBusinessPage";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PawPrint, User } from "lucide-react";
 import { toast } from "sonner";
@@ -83,13 +84,8 @@ export default function UserProfile() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [myBusinesses, setMyBusinesses] = useState<BusinessFrontend[]>([]);
-  const [loadingMyBusinesses, setLoadingMyBusinesses] = useState(true);
   const [myReviews, setMyReviews] = useState<ReceivedReviewWithBusiness[]>([]);
   const [allBusinesses, setAllBusinesses] = useState<BusinessFrontend[]>([]);
-  const [myBusinessesPage, setMyBusinessesPage] = useState(1);
-  const [allBusinessesPage, setAllBusinessesPage] = useState(1);
-  const [allBusinessesSearch, setAllBusinessesSearch] = useState("");
-  const [myBusinessesSearch, setMyBusinessesSearch] = useState("");
   const [moderationPreviewBusiness, setModerationPreviewBusiness] = useState<BusinessFrontend | null>(null);
   const [verificationAdminView, setVerificationAdminView] = useState<VerificationAdminView>("pendentes");
   const [qualityLoading, setQualityLoading] = useState(false);
@@ -98,9 +94,15 @@ export default function UserProfile() {
   const mobileContentRef = useRef<HTMLDivElement>(null);
   const communityEventDatePickerRef = useRef<HTMLInputElement>(null);
   const { owned: needsOwned, catalog: needsCatalog } = profileTabData(activeTab, !!isAdmin);
+  const ownedPage = useBusinessPage(activeTab === "negocios" && !!session?.userId, session?.userId);
+  const adminPage = useBusinessPage(activeTab === "todos-negocios" && !!isAdmin);
   const loadedMyBusinessesOwnerIdRef = useRef<string | null>(null);
 
   const refreshOwnedBusinesses = async (ownerId = session?.userId) => {
+    if (activeTab === "negocios") {
+      ownedPage.refresh();
+      return;
+    }
     if (!needsOwned || !ownerId) {
       loadedMyBusinessesOwnerIdRef.current = null;
       return;
@@ -119,6 +121,10 @@ export default function UserProfile() {
   };
 
   const refreshAllBusinesses = async () => {
+    if (activeTab === "todos-negocios") {
+      adminPage.refresh();
+      return;
+    }
     if (!needsCatalog) return;
     const businesses = await getAllBusinesses();
     setAllBusinesses(businesses);
@@ -442,24 +448,12 @@ export default function UserProfile() {
     if (!needsOwned || loadedMyBusinessesOwnerIdRef.current === sessionUserId) return;
     loadedMyBusinessesOwnerIdRef.current = sessionUserId;
 
-    setLoadingMyBusinesses(true);
     void refreshOwnedBusinesses(sessionUserId)
       .catch(() => {
         // Allow a later authenticated render to retry after a transient error.
         loadedMyBusinessesOwnerIdRef.current = null;
-      })
-      .finally(() => {
-        setLoadingMyBusinesses(false);
       });
   }, [session?.userId, navigate, isLoading, needsOwned]);
-
-  useEffect(() => {
-    setMyBusinessesPage(1);
-  }, [myBusinesses.length]);
-
-  useEffect(() => {
-    setAllBusinessesPage(1);
-  }, [allBusinessesSearch]);
 
   useEffect(() => {
     if (!needsCatalog) return;
@@ -489,8 +483,7 @@ export default function UserProfile() {
 
 
   const handleMyBusinessesSearchChange = (value: string) => {
-    setMyBusinessesSearch(value);
-    setMyBusinessesPage(1);
+    ownedPage.setSearch(value);
   };
 
   const handleSaveProfile = async () => {
@@ -578,50 +571,6 @@ export default function UserProfile() {
     toast.success("Voce saiu da sua conta.");
   };
 
-  const MY_BUSINESSES_PER_PAGE = 5;
-  const ALL_BUSINESSES_PER_PAGE = 5;
-
-  const myBusinessesQuery = (myBusinessesSearch || "").trim().toLowerCase();
-  const filteredMyBusinesses = myBusinesses.filter((biz) => {
-    if (!myBusinessesQuery) return true;
-    const name = (biz.name || "").toLowerCase();
-    const city = (biz.address.city || "").toLowerCase();
-    const country = (biz.address.country || "").toLowerCase();
-    const countryCode = (biz.address.countryCode || "").toLowerCase();
-    return (
-      name.includes(myBusinessesQuery) ||
-      city.includes(myBusinessesQuery) ||
-      country.includes(myBusinessesQuery) ||
-      countryCode.includes(myBusinessesQuery)
-    );
-  });
-  const myBusinessesTotalPages = Math.max(1, Math.ceil(filteredMyBusinesses.length / MY_BUSINESSES_PER_PAGE));
-  const safeMyBusinessesPage = Math.min(myBusinessesPage, myBusinessesTotalPages);
-  const paginatedMyBusinesses = filteredMyBusinesses.slice(
-    (safeMyBusinessesPage - 1) * MY_BUSINESSES_PER_PAGE,
-    safeMyBusinessesPage * MY_BUSINESSES_PER_PAGE,
-  );
-
-  const allBusinessesQuery = (allBusinessesSearch || "").trim().toLowerCase();
-  const filteredAllBusinesses = allBusinesses.filter((biz) => {
-    if (!allBusinessesQuery) return true;
-    const name = (biz.name || "").toLowerCase();
-    const city = (biz.address.city || "").toLowerCase();
-    const country = (biz.address.country || "").toLowerCase();
-    const countryCode = (biz.address.countryCode || "").toLowerCase();
-    return (
-      name.includes(allBusinessesQuery) ||
-      city.includes(allBusinessesQuery) ||
-      country.includes(allBusinessesQuery) ||
-      countryCode.includes(allBusinessesQuery)
-    );
-  });
-  const allBusinessesTotalPages = Math.max(1, Math.ceil(filteredAllBusinesses.length / ALL_BUSINESSES_PER_PAGE));
-  const safeAllBusinessesPage = Math.min(allBusinessesPage, allBusinessesTotalPages);
-  const paginatedAllBusinesses = filteredAllBusinesses.slice(
-    (safeAllBusinessesPage - 1) * ALL_BUSINESSES_PER_PAGE,
-    safeAllBusinessesPage * ALL_BUSINESSES_PER_PAGE,
-  );
 
   const centeredShellClassName = "min-h-screen flex items-center justify-center bg-background";
 
@@ -729,18 +678,21 @@ export default function UserProfile() {
             />
 
             <BusinessesTab
-              loadingMyBusinesses={loadingMyBusinesses}
-              myBusinesses={myBusinesses}
-              paginatedMyBusinesses={paginatedMyBusinesses}
-              filteredMyBusinesses={filteredMyBusinesses}
-              myBusinessesTotalPages={myBusinessesTotalPages}
-              safeMyBusinessesPage={safeMyBusinessesPage}
+              error={ownedPage.error}
+              onRetry={ownedPage.refresh}
+              total={ownedPage.total}
+              loadingMyBusinesses={ownedPage.loading}
+              myBusinesses={ownedPage.items}
+              paginatedMyBusinesses={ownedPage.items}
+              filteredMyBusinesses={ownedPage.items}
+              myBusinessesTotalPages={ownedPage.totalPages}
+              safeMyBusinessesPage={ownedPage.page}
               canManageMultipleBusinesses={!!canManageMultipleBusinesses}
               getMyVerificationStatusByBusiness={getMyVerificationStatusByBusiness}
               getCategoryLabel={getCategoryLabel}
-              myBusinessesSearch={myBusinessesSearch}
+              myBusinessesSearch={ownedPage.search}
               onSearchChange={handleMyBusinessesSearchChange}
-              onPageChange={(page) => setMyBusinessesPage(page)}
+              onPageChange={ownedPage.setPage}
               onOpenMenuModal={handleOpenMenuModal}
               onOpenServicesModal={handleOpenServicesModal}
               onOpenEventsModal={handleOpenEventsModal}
@@ -751,14 +703,17 @@ export default function UserProfile() {
 
             {isAdmin ? (
               <AllBusinessesTab
-                filteredAllBusinesses={filteredAllBusinesses}
-                paginatedAllBusinesses={paginatedAllBusinesses}
-                allBusinessesSearch={allBusinessesSearch}
-                safeAllBusinessesPage={safeAllBusinessesPage}
-                allBusinessesTotalPages={allBusinessesTotalPages}
+                loading={adminPage.loading}
+                error={adminPage.error}
+                onRetry={adminPage.refresh}
+                filteredAllBusinesses={adminPage.items}
+                paginatedAllBusinesses={adminPage.items}
+                allBusinessesSearch={adminPage.search}
+                safeAllBusinessesPage={adminPage.page}
+                allBusinessesTotalPages={adminPage.totalPages}
                 getCategoryLabel={getCategoryLabel}
-                onSearchChange={setAllBusinessesSearch}
-                onPageChange={(page) => setAllBusinessesPage(page)}
+                onSearchChange={adminPage.setSearch}
+                onPageChange={adminPage.setPage}
                 onDeleteBusiness={handleDeleteMyBusiness}
               />
             ) : null}
