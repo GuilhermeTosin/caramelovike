@@ -11,12 +11,14 @@ import { getPendingBusinessesForAdmin, setBusinessModerationStatus } from "@/ser
 import type { BusinessFrontend, BusinessVerificationRequest } from "@/types/database";
 
 type UseVerificationAdminOptions = {
+  activeTab: string;
   isAdmin: boolean;
   sessionUserId?: string;
   onAllBusinessesRefresh: () => Promise<void>;
 };
 
 export function useVerificationAdmin({
+  activeTab,
   isAdmin,
   sessionUserId,
   onAllBusinessesRefresh,
@@ -55,8 +57,8 @@ export function useVerificationAdmin({
       setMyVerificationRequests([]);
       return;
     }
-    void refreshOwnerVerificationRequests();
-  }, [sessionUserId]);
+    if (activeTab === "negocios") void refreshOwnerVerificationRequests();
+  }, [sessionUserId, activeTab]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -64,9 +66,9 @@ export function useVerificationAdmin({
       setPendingModerationBusinesses([]);
       return;
     }
-    void loadVerificationAdminData();
-    void loadBusinessModerationData();
-  }, [isAdmin]);
+    if (activeTab === "verificacoes") void loadVerificationAdminData();
+    if (activeTab === "analise-negocios") void loadBusinessModerationData();
+  }, [isAdmin, activeTab]);
 
   const getMyVerificationStatusByBusiness = (businessId: string): "pending" | "approved" | "rejected" | null => {
     const request = myVerificationRequests.find((item) => item.business_id === businessId);

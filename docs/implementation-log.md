@@ -25,6 +25,12 @@ O registro deve ser objetivo, auditavel e escrito em ordem cronologica reversa.
 
 ## Entradas
 
+### 2026-12-14 20:04:10 -05:00
+
+- Etapa 1: limitar as leituras do perfil a aba ativa, preservando os avisos globais e os dados compartilhados por negocios, eventos e avaliacoes. Sem migration ou mudanca na paginacao.
+- Concluido localmente as 20:06 -05:00: UserProfile, tabData e hooks administrativos, de mensagens e avaliacoes carregam dados conforme a aba. Marketplace deixa de montar paineis ocultos. Catalogo compartilhado entre abas administrativas sem duplicacao na montagem de destaques e ownership.
+- Validacao: TypeScript, 204 testes (15 novos), ESLint e git diff --check passaram. Sem medicao autenticada nem deploy.
+
 ### 2026-11-04 18:32:03 -05:00
 
 - Status: implementacao local concluida em 2026-11-04 18:51:49 -05:00; deploy e

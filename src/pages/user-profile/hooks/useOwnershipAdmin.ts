@@ -28,9 +28,9 @@ export function useOwnershipAdmin({
   const [transferBusinessId, setTransferBusinessId] = useState("");
   const [transferEmail, setTransferEmail] = useState("");
 
-  const loadOwnershipAdminData = async () => {
+  const loadOwnershipAdminData = async (refreshCatalog = true) => {
     setOwnershipLoading(true);
-    const [requests] = await Promise.all([getPendingOwnershipRequests(), onAllBusinessesRefresh()]);
+    const [requests] = await Promise.all([getPendingOwnershipRequests(), refreshCatalog && onAllBusinessesRefresh()]);
     setOwnershipRequests(requests);
     setOwnershipLoading(false);
   };
@@ -40,7 +40,7 @@ export function useOwnershipAdmin({
       setOwnershipRequests([]);
       return;
     }
-    void loadOwnershipAdminData();
+    void loadOwnershipAdminData(false);
   }, [isAdmin]);
 
   const handleApproveOwnership = async (request: OwnerClaimRequest) => {

@@ -45,9 +45,9 @@ export function useFeaturedAdmin({
   const [homeFeaturedVisibilityLoading, setHomeFeaturedVisibilityLoading] = useState(false);
   const [savingHomeFeaturedVisibility, setSavingHomeFeaturedVisibility] = useState(false);
 
-  const loadFeaturedAdminData = async () => {
+  const loadFeaturedAdminData = async (refreshCatalog = true) => {
     setFeaturedLoading(true);
-    const [placements] = await Promise.all([getFeaturedPlacementsForAdmin(), onAllBusinessesRefresh()]);
+    const [placements] = await Promise.all([getFeaturedPlacementsForAdmin(), refreshCatalog && onAllBusinessesRefresh()]);
     setFeaturedPlacements(placements);
     setFeaturedLoading(false);
   };
@@ -65,7 +65,7 @@ export function useFeaturedAdmin({
       setHomeFeaturedBusinessesVisible(visible);
       setHomeFeaturedVisibilityLoading(false);
     });
-    void loadFeaturedAdminData();
+    void loadFeaturedAdminData(false);
     return () => {
       active = false;
     };

@@ -25,6 +25,7 @@ export function useAdminSearchSettings({ isAdmin }: UseAdminSearchSettingsOption
 
   useEffect(() => {
     let alive = true;
+    if (!isAdmin) return;
     getGlobalCategorySynonymsConfig().then((cfg) => {
       if (!alive) return;
       setSearchSynonymsConfig(cfg);
@@ -34,7 +35,7 @@ export function useAdminSearchSettings({ isAdmin }: UseAdminSearchSettingsOption
     return () => {
       alive = false;
     };
-  }, []);
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) return;

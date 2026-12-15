@@ -23,11 +23,13 @@ import type { ConversationFrontend, MessageFrontend, Review } from "@/types/data
 
 type UseInboxAndReviewsOptions = {
   sessionUserId?: string;
+  reviewUserId?: string;
   refreshUnread: () => void;
 };
 
-export function useInboxAndReviews({ sessionUserId, refreshUnread }: UseInboxAndReviewsOptions) {
+export function useInboxAndReviews({ sessionUserId, reviewUserId, refreshUnread }: UseInboxAndReviewsOptions) {
   const [conversations, setConversations] = useState<ConversationFrontend[]>([]);
+  const selection = useRef(0);
   const conversationsRef = useRef(conversations);
   conversationsRef.current = conversations;
   const [conversationPartners, setConversationPartners] = useState<ConversationPartnerMap>({});
@@ -64,9 +66,10 @@ export function useInboxAndReviews({ sessionUserId, refreshUnread }: UseInboxAnd
     if (!sessionUserId) {
       setConversations([]);
       setConversationPartners({});
+      selection.current++;
+      setActiveSubscription(null);
       setSelectedConv(null);
       setMessages([]);
-      setGivenReviews([]);
       return;
     }
 
@@ -140,15 +143,21 @@ export function useInboxAndReviews({ sessionUserId, refreshUnread }: UseInboxAnd
     );
 
     void reloadConversations();
-    void getReviewsByUser(sessionUserId).then((reviews) => {
-      if (!cancelled) setGivenReviews(reviews as GivenReviewWithBusiness[]);
-    });
 
     return () => {
       cancelled = true;
       inboxSubscription.unsubscribe();
     };
-  }, [refreshUnread, sessionUserId]);
+  }, [sessionUserId]);
+
+  useEffect(() => {
+    let active = true;
+    setGivenReviews([]);
+    if (reviewUserId) void getReviewsByUser(reviewUserId).then((reviews) => {
+      if (active) setGivenReviews(reviews as GivenReviewWithBusiness[]);
+    });
+    return () => { active = false; };
+  }, [reviewUserId]);
 
   useEffect(() => {
     if (!sessionUserId || conversations.length === 0) return;
@@ -195,11 +204,13 @@ export function useInboxAndReviews({ sessionUserId, refreshUnread }: UseInboxAnd
       activeSubscription.unsubscribe();
     }
 
+    const request = ++selection.current;
     setSelectedConv(conversation);
     setConversations((current) => current.map((item) => item.id === conversation.id
       ? { ...item, unreadCount: 0 }
       : item));
     const nextMessages = await getMessagesForConversation(conversation.id);
+    if (request !== selection.current) return;
     setMessages(nextMessages);
 
     const subscription = subscribeToMessages(conversation.id, (newMessage) => {

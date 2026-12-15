@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { profileTabData } from "./user-profile/tabData";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { PawPrint, User } from "lucide-react";
 import { toast } from "sonner";
@@ -96,10 +97,14 @@ export default function UserProfile() {
 
   const mobileContentRef = useRef<HTMLDivElement>(null);
   const communityEventDatePickerRef = useRef<HTMLInputElement>(null);
+  const { owned: needsOwned, catalog: needsCatalog } = profileTabData(activeTab, !!isAdmin);
   const loadedMyBusinessesOwnerIdRef = useRef<string | null>(null);
 
   const refreshOwnedBusinesses = async (ownerId = session?.userId) => {
-    if (!ownerId) return;
+    if (!needsOwned || !ownerId) {
+      loadedMyBusinessesOwnerIdRef.current = null;
+      return;
+    }
     const businesses = await getBusinessesByOwner(ownerId);
     setMyBusinesses(businesses);
     const reviews = businesses.flatMap((business) =>
@@ -114,6 +119,7 @@ export default function UserProfile() {
   };
 
   const refreshAllBusinesses = async () => {
+    if (!needsCatalog) return;
     const businesses = await getAllBusinesses();
     setAllBusinesses(businesses);
   };
@@ -133,7 +139,7 @@ export default function UserProfile() {
     handleRefreshSitemap,
     handleEnableBusinessFollowLinks,
     handleDisableBusinessFollowLinks,
-  } = useAdminSearchSettings({ isAdmin });
+  } = useAdminSearchSettings({ isAdmin: isAdmin && activeTab === "busca" });
 
   const {
     users: adminUsers,
@@ -196,7 +202,7 @@ export default function UserProfile() {
     handleStartEditCommunityEvent,
     handleDeleteCommunityEvent,
   } = useCommunityContent({
-    sessionUserId: session?.userId,
+    sessionUserId: activeTab === "eventos" ? session?.userId : undefined,
     onBusinessesRefresh: refreshOwnedBusinesses,
     onActivateEventsTab: () => setActiveTab("eventos"),
   });
@@ -221,6 +227,7 @@ export default function UserProfile() {
     handleRejectVerification,
     handleRemoveBusinessVerification,
   } = useVerificationAdmin({
+    activeTab,
     isAdmin,
     sessionUserId: session?.userId,
     onAllBusinessesRefresh: refreshAllBusinesses,
@@ -238,7 +245,7 @@ export default function UserProfile() {
     handleRejectOwnership,
     handleDirectTransfer,
   } = useOwnershipAdmin({
-    isAdmin,
+    isAdmin: isAdmin && activeTab === "ownership",
     sessionUserId: session?.userId,
     onAllBusinessesRefresh: refreshAllBusinesses,
     onOwnedBusinessesRefresh: refreshOwnedBusinesses,
@@ -255,7 +262,7 @@ export default function UserProfile() {
     handleArchiveReport,
     handleUnarchiveReport,
   } = useReportsAdmin({
-    isAdmin,
+    isAdmin: isAdmin && activeTab === "denuncias",
     sessionUserId: session?.userId,
   });
 
@@ -274,7 +281,7 @@ export default function UserProfile() {
     handleToggleFeaturedStatus,
     handleDeleteFeaturedPlacement,
   } = useFeaturedAdmin({
-    isAdmin,
+    isAdmin: isAdmin && activeTab === "destaques",
     allBusinesses,
     onAllBusinessesRefresh: refreshAllBusinesses,
   });
@@ -303,7 +310,8 @@ export default function UserProfile() {
     handleSaveEditReview,
     handleDeleteReview,
   } = useInboxAndReviews({
-    sessionUserId: session?.userId,
+    reviewUserId: activeTab === "avaliacoes" ? session?.userId : undefined,
+    sessionUserId: activeTab === "mensagens" ? session?.userId : undefined,
     refreshUnread,
   });
 
@@ -431,7 +439,7 @@ export default function UserProfile() {
       return;
     }
 
-    if (loadedMyBusinessesOwnerIdRef.current === sessionUserId) return;
+    if (!needsOwned || loadedMyBusinessesOwnerIdRef.current === sessionUserId) return;
     loadedMyBusinessesOwnerIdRef.current = sessionUserId;
 
     setLoadingMyBusinesses(true);
@@ -443,7 +451,7 @@ export default function UserProfile() {
       .finally(() => {
         setLoadingMyBusinesses(false);
       });
-  }, [session?.userId, navigate, isLoading]);
+  }, [session?.userId, navigate, isLoading, needsOwned]);
 
   useEffect(() => {
     setMyBusinessesPage(1);
@@ -454,7 +462,7 @@ export default function UserProfile() {
   }, [allBusinessesSearch]);
 
   useEffect(() => {
-    if (!isAdmin || activeTab !== "qualidade") return;
+    if (!needsCatalog) return;
     let cancelled = false;
 
     void Promise.resolve().then(() => {
@@ -477,7 +485,7 @@ export default function UserProfile() {
     return () => {
       cancelled = true;
     };
-  }, [activeTab, isAdmin, false]);
+  }, [needsCatalog, session?.userId]);
 
 
   const handleMyBusinessesSearchChange = (value: string) => {
@@ -792,16 +800,16 @@ export default function UserProfile() {
             />
 
             <div className={activeTab === "marketplace" ? "block" : "hidden"}>
-              {session?.userId ? <MarketplaceAccountTab ownerId={session.userId} /> : null}
+              {activeTab === "marketplace" && session?.userId ? <MarketplaceAccountTab ownerId={session.userId} /> : null}
             </div>
 
             <div className={activeTab === "marketplace-favoritos" ? "block" : "hidden"}>
-              {session?.userId ? <MarketplaceFavoritesTab userId={session.userId} /> : null}
+              {activeTab === "marketplace-favoritos" && session?.userId ? <MarketplaceFavoritesTab userId={session.userId} /> : null}
             </div>
 
             {isAdmin ? (
               <div className={activeTab === "marketplace-admin" ? "block" : "hidden"}>
-                <MarketplaceAdminTab />
+                {activeTab === "marketplace-admin" && <MarketplaceAdminTab />}
               </div>
             ) : null}
 
