@@ -25,6 +25,28 @@ O registro deve ser objetivo, auditavel e escrito em ordem cronologica reversa.
 
 ## Entradas
 
+### 2026-12-14 20:45:00 -05:00
+
+- Investigacao de travamentos em /busca ao abrir mapa ou filtros no celular.
+  Escopo: estabilizar dependencias de carregamento e ciclo de vida do mapa,
+  limitar marcadores iniciais e simplificar seletores. Riscos: mapas amplos
+  podem exigir refinamento da busca; preservar filtros e navegacao existentes.
+  Estrategia: validar tipos, testes e interacoes locais quando disponiveis.
+- Concluido localmente: mapa pagina 75 marcadores por vez, com navegacao e
+  tentativa novamente em caso de erro, sem acumular marcadores. Instancia
+  do Google Maps nao e recriada a cada mudanca de centro. Listas iniciais
+  estaveis evitam efeitos repetidos. Filtros usam selects nativos e dialogo
+  rolavel no celular. /busca redireciona para /buscar preservando parametros.
+- Arquivos: src/App.tsx, src/components/MapView.tsx, src/components/ui/dialog.tsx, src/pages/SearchResults.tsx,
+  src/services/businesses.ts, src/services/businesses.map.test.ts,
+  pages/app/+onBeforeRender.ts e este registro.
+- Validacao: TypeScript, ESLint, git diff --check e 205 testes em 38 arquivos
+  passaram. Browser local em 390x844: filtros abriram e fecharam; mapa buscou
+  75 de 1506 resultados sem bloquear a interface. Chave Google Maps ausente
+  na sessao local: pins e interacao com o mapa real ainda exigem staging.
+- Sem migration. Nao publicado. Em buscas amplas, navegar entre paginas muda
+  os marcadores exibidos; filtros continuam disponiveis para refinar a busca.
+
 ### 2026-12-14 20:23:00 -05:00
 
 - Etapa 3: substituir a montagem integral de usuarios por resumo paginado no banco e detalhes relacionados sob demanda. Preservar autenticacao administrativa e transferencias. A RPC sera restrita ao service_role; migration necessaria antes da publicacao. Risco: busca e selecao em lote devem continuar consistentes entre paginas.

@@ -21,7 +21,9 @@ type ApproximateBusinessGroup = {
   businesses: BusinessMapMarker[];
 };
 
-export default function MapView({ businesses, communityFinds = [], center, zoom = 11 }: MapViewProps) {
+const EMPTY_COMMUNITY_FINDS: CommunityFindWithVote[] = [];
+
+export default function MapView({ businesses, communityFinds = EMPTY_COMMUNITY_FINDS, center, zoom = 11 }: MapViewProps) {
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<google.maps.Map | null>(null);
   const markersRef = useRef<GoogleMapMarker[]>([]);
@@ -59,6 +61,8 @@ export default function MapView({ businesses, communityFinds = [], center, zoom 
       lng: mapPoints.reduce((sum, point) => sum + point.lng, 0) / mapPoints.length,
     };
   }, [center, mapPoints]);
+  const initialCenterRef = useRef(autoCenter);
+  initialCenterRef.current = autoCenter;
 
   const selectedApproximateGroup = useMemo(
     () => approximateBusinessGroups.find((group) => group.key === selectedApproximateGroupKey) || null,
@@ -76,7 +80,7 @@ export default function MapView({ businesses, communityFinds = [], center, zoom 
     if (!maps || !mapRef.current || mapInstanceRef.current) return;
 
     mapInstanceRef.current = new maps.Map(mapRef.current, {
-      center: autoCenter,
+      center: initialCenterRef.current,
       zoom,
       mapId: "caramelinho_map",
       streetViewControl: false,
@@ -86,9 +90,11 @@ export default function MapView({ businesses, communityFinds = [], center, zoom 
     });
 
     return () => {
+      markersRef.current.forEach(clearMarker);
+      markersRef.current = [];
       mapInstanceRef.current = null;
     };
-  }, [autoCenter, maps, zoom]);
+  }, [maps, zoom]);
 
   useEffect(() => {
     if (!maps || !mapInstanceRef.current) return;
@@ -104,7 +110,6 @@ export default function MapView({ businesses, communityFinds = [], center, zoom 
           position: { lat: business.address.lat, lng: business.address.lng },
           map,
           title: business.name,
-          animation: google.maps.Animation.DROP,
           icon: {
             url: svgToDataUrl(getBrazilFlagPinSvg(false)),
             scaledSize: new google.maps.Size(44, 54),

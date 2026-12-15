@@ -75,6 +75,11 @@ function ScrollToTop() {
   return null;
 }
 
+function SearchAlias() {
+  const { search, hash } = useLocation();
+  return <Navigate to={`/buscar${search}${hash}`} replace />;
+}
+
 function PasswordRecoveryRedirect() {
   const { isPasswordRecovery } = useAuth();
   const navigate = useNavigate();
@@ -170,17 +175,20 @@ function AppRouter({ router = "browser", location, children }: AppProps & { chil
   return <BrowserRouter>{children}</BrowserRouter>;
 }
 
+const EMPTY_INITIAL_BUSINESSES: BusinessFrontend[] = [];
+const EMPTY_INITIAL_LOCATIONS: NonNullable<AppProps["initialAvailableLocations"]> = [];
+
 export default function App({
   router = "browser",
   location,
   initialBusiness = null,
   initialSimilarBusinesses = [],
-  initialBusinesses = [],
+  initialBusinesses = EMPTY_INITIAL_BUSINESSES,
   initialBusinessesAreSearchReady = false,
   initialFeaturedBusinesses = [],
   initialShowFeaturedBusinesses = true,
   initialRecentBusinesses = [],
-  initialAvailableLocations = [],
+  initialAvailableLocations = EMPTY_INITIAL_LOCATIONS,
   initialSearchSuggestions = [],
   initialSearchSynonyms,
   initialSearchSnapshot,
@@ -240,6 +248,7 @@ export default function App({
               />
             }
           />
+          <Route path="/busca" element={<SearchAlias />} />
           <Route path="/negocios" element={<BusinessDirectoryPage initialDirectorySnapshot={initialDirectorySnapshot} />} />
           <Route path="/negocios/:countryCode" element={<BusinessDirectoryPage initialDirectorySnapshot={initialDirectorySnapshot} />} />
           <Route path="/negocios/:countryCode/:stateCode" element={<BusinessDirectoryPage initialDirectorySnapshot={initialDirectorySnapshot} />} />

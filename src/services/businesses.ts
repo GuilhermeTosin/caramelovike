@@ -1074,47 +1074,28 @@ function toBusinessMapMarker(row: {
   };
 }
 
-export async function getAllBusinessMapMarkersByPublicSearchRpc(
+export const BUSINESS_MAP_PAGE_SIZE = 75;
+
+export async function getBusinessMapMarkerPage(
   params: Omit<PublicSearchPageRequest, "page" | "limit" | "key">,
-): Promise<BusinessMapMarker[]> {
-  const pageSize = 100;
-  const markers: BusinessMapMarker[] = [];
-  let page = 1;
-  let fetched = 0;
-  let totalCount: number;
+  page: number,
+): Promise<{ markers: BusinessMapMarker[]; totalCount: number }> {
+  const { ids, totalCount } = await getPublicSearchBusinessIds({
+    ...params, page, limit: BUSINESS_MAP_PAGE_SIZE, key: "map",
+  });
+  if (!ids.length) return { markers: [], totalCount };
 
-  while (true) {
-    const pageResult = await getPublicSearchBusinessIds({
-      ...params,
-      page,
-      limit: pageSize,
-      key: "map",
-    });
-    totalCount = pageResult.totalCount;
-    if (pageResult.ids.length === 0) break;
+  const { data, error } = await supabase
+    .from("businesses")
+    .select(PUBLIC_MAP_BUSINESS_SELECT)
+    .or("moderation_status.eq.approved,moderation_status.is.null")
+    .in("id", ids);
+  if (error) throw error;
 
-    const { data, error } = await supabase
-      .from("businesses")
-      .select(PUBLIC_MAP_BUSINESS_SELECT)
-      .or("moderation_status.eq.approved,moderation_status.is.null")
-      .in("id", pageResult.ids);
-
-    if (error) throw error;
-
-    const byId = new Map(
-      ((data || []) as Array<Parameters<typeof toBusinessMapMarker>[0]>).map((row) => [row.id, toBusinessMapMarker(row)]),
-    );
-    pageResult.ids.forEach((id) => {
-      const marker = byId.get(id);
-      if (marker) markers.push(marker);
-    });
-
-    fetched += pageResult.ids.length;
-    if (pageResult.ids.length < pageSize || fetched >= totalCount) break;
-    page += 1;
-  }
-
-  return markers;
+  const byId = new Map(
+    ((data || []) as Array<Parameters<typeof toBusinessMapMarker>[0]>).map((row) => [row.id, toBusinessMapMarker(row)]),
+  );
+  return { markers: ids.flatMap((id) => byId.has(id) ? [byId.get(id)!] : []), totalCount };
 }
 
 export async function getAllBusinessesByPublicSearchRpc(

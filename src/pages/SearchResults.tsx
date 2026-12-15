@@ -37,7 +37,8 @@ import { preloadBusinessPageAssets, preloadBusinessPageChunk } from "@/pages/Bus
 import {
   BUSINESS_CATEGORY_OPTIONS,
   buildBusinessUrl,
-  getAllBusinessMapMarkersByPublicSearchRpc,
+  BUSINESS_MAP_PAGE_SIZE,
+  getBusinessMapMarkerPage,
   getAllPublicBusinesses,
   getPublicBusinessSearchIndex,
   getAvailableLocations,
@@ -236,10 +237,32 @@ type PublicSearchPageResult = {
   totalCount: number;
 };
 
+const EMPTY_BUSINESSES: BusinessFrontend[] = [];
+const EMPTY_LOCATIONS: AvailableLocation[] = [];
+const EMPTY_MAP_MARKERS: BusinessMapMarker[] = [];
+
+function FilterSelect({ value, onChange, label, children }: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      className="h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:text-sm"
+    >
+      {children}
+    </select>
+  );
+}
+
 export default function SearchResults({
-  initialBusinesses = [],
+  initialBusinesses = EMPTY_BUSINESSES,
   initialBusinessesAreSearchReady = false,
-  initialAvailableLocations = [],
+  initialAvailableLocations = EMPTY_LOCATIONS,
   initialSearchSynonyms,
   initialSearchSnapshot,
 }: SearchResultsProps = {}) {
@@ -373,12 +396,14 @@ export default function SearchResults({
   const initialBusinessPool = matchingSearchSnapshot
     ? matchingSearchSnapshot.businesses
     : isBusinessSearchMode
-      ? []
-      : resolveInitialSearchBusinesses({
+      ? EMPTY_BUSINESSES
+      : initialBusinessesAreSearchReady || preloadedBusinesses?.length
+        ? resolveInitialSearchBusinesses({
           preloadedBusinesses,
           initialBusinesses,
           initialBusinessesAreSearchReady,
-        });
+        })
+        : EMPTY_BUSINESSES;
   const hasSeededBusinessPool = initialBusinessPool.length > 0;
   const [showMap, setShowMap] = useState(false);
   const [allBusinesses, setAllBusinesses] = useState<BusinessFrontend[]>(initialBusinessPool);
@@ -403,6 +428,9 @@ export default function SearchResults({
   const [mapBusinesses, setMapBusinesses] = useState<BusinessMapMarker[] | null>(null);
   const [mapBusinessesLoading, setMapBusinessesLoading] = useState(false);
   const [mapBusinessesError, setMapBusinessesError] = useState<string | null>(null);
+  const [mapPage, setMapPage] = useState(1);
+  const [mapTotal, setMapTotal] = useState(0);
+  const [mapRetry, setMapRetry] = useState(0);
   const [showCommunityFindForm, setShowCommunityFindForm] = useState(false);
   const [communityFindDialogOpen, setCommunityFindDialogOpen] = useState(false);
   const [selectedCommunityFind, setSelectedCommunityFind] = useState<CommunityFindWithVote | null>(null);
@@ -680,27 +708,28 @@ export default function SearchResults({
   }, [usesPagedBusinessSearch, fullMapSearchRequestKey]);
 
   useEffect(() => {
+    setMapPage(1);
+    setMapBusinesses(null);
+    setMapTotal(0);
+  }, [fullMapSearchRequest]);
+
+  useEffect(() => {
     if (!showMap || !fullMapSearchRequest) return;
-
     let active = true;
-    void (async () => {
-      setMapBusinessesLoading(true);
-      setMapBusinesses(null);
-      setMapBusinessesError(null);
-      try {
-        const businesses = await getAllBusinessMapMarkersByPublicSearchRpc(fullMapSearchRequest);
-        if (active) setMapBusinesses(businesses);
-      } catch {
-        if (active) setMapBusinessesError("Não foi possível carregar todos os negócios no mapa.");
-      } finally {
-        if (active) setMapBusinessesLoading(false);
-      }
-    })();
-
-    return () => {
-      active = false;
-    };
-  }, [showMap, fullMapSearchRequest]);
+    setMapBusinessesLoading(true);
+    setMapBusinessesError(null);
+    void getBusinessMapMarkerPage(fullMapSearchRequest, mapPage)
+      .then(({ markers, totalCount }) => {
+        if (!active) return;
+        setMapBusinesses(markers);
+        setMapTotal(totalCount);
+      })
+      .catch(() => {
+        if (active) setMapBusinessesError("Não foi possível carregar os negócios no mapa.");
+      })
+      .finally(() => { if (active) setMapBusinessesLoading(false); });
+    return () => { active = false; };
+  }, [showMap, fullMapSearchRequest, mapPage, mapRetry]);
 
   useEffect(() => {
     let active = true;
@@ -756,21 +785,21 @@ export default function SearchResults({
             setRpcFallbackMode(false);
             setBusinessSearchError("Não foi possível carregar os resultados agora. Tente novamente em instantes.");
           }
-        }
-
-        // Event mode still needs its legacy business context until it receives
-        // the same paginated backend as the public business search.
-        try {
-          const businesses = await getAllPublicBusinesses();
-          if (!active) return;
-          setAllBusinesses(businesses);
-          setRpcTotalCount(null);
-          setRpcFallbackMode(true);
-        } catch {
-          if (!active) return;
-          setAllBusinesses([]);
-          setRpcTotalCount(null);
-          setRpcFallbackMode(true);
+        } else {
+          // Event mode still needs its legacy business context until it receives
+          // the same paginated backend as the public business search.
+          try {
+            const businesses = await getAllPublicBusinesses();
+            if (!active) return;
+            setAllBusinesses(businesses);
+            setRpcTotalCount(null);
+            setRpcFallbackMode(true);
+          } catch {
+            if (!active) return;
+            setAllBusinesses([]);
+            setRpcTotalCount(null);
+            setRpcFallbackMode(true);
+          }
         }
       } finally {
         if (active) setLoadedResultsRequestKey(resultsRequestKey);
@@ -1146,15 +1175,17 @@ export default function SearchResults({
     rpcTotalCount,
   ]);
 
-  const businessesForMap = fullMapSearchRequest ? mapBusinesses || [] : results;
+  const businessesForMap = fullMapSearchRequest ? mapBusinesses || EMPTY_MAP_MARKERS : results;
 
-  const mapCenter =
+  const mapCenter = useMemo(() =>
     distanceOrigin ||
     userCoords ||
     approximateMapCoords ||
     (businessesForMap.length > 0 && businessesForMap[0].address?.lat && businessesForMap[0].address?.lng
       ? { lat: businessesForMap[0].address.lat, lng: businessesForMap[0].address.lng }
-      : { lat: 45.5, lng: -73.6 });
+      : { lat: 45.5, lng: -73.6 }),
+    [distanceOrigin, userCoords, approximateMapCoords, businessesForMap],
+  );
 
   const eventResults = useMemo(() => {
     return buildEventResults({
@@ -1439,9 +1470,10 @@ export default function SearchResults({
 
   const renderFilterControls = () => (
     <div className="space-y-3">
-      <Select
+      <FilterSelect
+        label="Categoria"
         value={categoryFilterId || "all"}
-        onValueChange={(v) => {
+        onChange={(v) => {
           const params = getParamsWithCurrentLocation();
           params.delete("pagina");
           if (v === "all") params.delete("categoria");
@@ -1449,23 +1481,19 @@ export default function SearchResults({
           setSearchParams(params);
         }}
       >
-        <SelectTrigger className="w-full h-9 text-sm">
-          <SelectValue placeholder={"Todas as categorias"} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="all">{"Todas as categorias"}</SelectItem>
+          <option value="all">Todas as categorias</option>
           {BUSINESS_CATEGORY_OPTIONS.filter((cat) => cat.id !== "tourism").map((cat) => (
-              <SelectItem key={cat.id} value={cat.id}>
+              <option key={cat.id} value={cat.id}>
                {getDisplayCategoryLabel(cat.id, cat.label)}
-              </SelectItem>
+              </option>
           ))}
-        </SelectContent>
-      </Select>
+      </FilterSelect>
 
       <div className="flex items-center gap-2">
-        <Select
-          value={countryFilter}
-          onValueChange={(v) => {
+        <FilterSelect
+          label={text.country}
+          value={countryFilter || ""}
+          onChange={(v) => {
             const params = getParamsForAdministrativeFilterChange();
             params.set("pais", v);
             params.delete("estado");
@@ -1473,19 +1501,15 @@ export default function SearchResults({
             setSearchParams(params);
           }}
         >
-          <SelectTrigger className="h-9 flex-1 text-sm">
-            <SelectValue placeholder={text.country} />
-          </SelectTrigger>
-          <SelectContent>
+            <option value="">{text.country}</option>
             {availableLocations
               .filter((loc) => typeof loc?.countryCode === "string" && loc.countryCode.trim().length > 0)
               .map((loc) => (
-                <SelectItem key={loc.countryCode} value={loc.countryCode}>
+                <option key={loc.countryCode} value={loc.countryCode}>
                   {getCountryDisplayName(loc.countryCode, loc.countryName)}
-                </SelectItem>
+                </option>
               ))}
-          </SelectContent>
-        </Select>
+        </FilterSelect>
         {countryFilter ? (
           <Button
             type="button"
@@ -1508,9 +1532,10 @@ export default function SearchResults({
       </div>
 
       {selectedCountryData && (
-        <Select
+        <FilterSelect
+          label={text.region}
           value={searchParams.get("estado") || "all"}
-          onValueChange={(v) => {
+          onChange={(v) => {
             const params = getParamsForAdministrativeFilterChange();
             if (v === "all") {
               params.delete("estado");
@@ -1522,51 +1547,43 @@ export default function SearchResults({
             setSearchParams(params);
           }}
         >
-          <SelectTrigger className="w-full h-9 text-sm">
-            <SelectValue placeholder={text.region} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{text.allRegions}</SelectItem>
+            <option value="all">{text.allRegions}</option>
             {selectedCountryData.states
               .filter((s: any) => typeof s?.code === "string" && s.code.trim().length > 0)
               .map((s: any) => (
-                <SelectItem key={s.code} value={s.code}>
+                <option key={s.code} value={s.code}>
                   {s.name}
-                </SelectItem>
+                </option>
               ))}
-          </SelectContent>
-        </Select>
+        </FilterSelect>
       )}
 
       {selectedStateData && (
-        <Select
+        <FilterSelect
+          label={text.city}
           value={cityFilter || "all"}
-          onValueChange={(v) => {
+          onChange={(v) => {
             const params = getParamsForAdministrativeFilterChange();
             if (v === "all") params.delete("cidade");
             else params.set("cidade", v);
             setSearchParams(params);
           }}
         >
-          <SelectTrigger className="w-full h-9 text-sm">
-            <SelectValue placeholder={text.city} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{text.allCities}</SelectItem>
+            <option value="all">{text.allCities}</option>
             {selectedStateData.cities
               .filter((city: string) => typeof city === "string" && city.trim().length > 0)
               .map((city: string) => (
-                <SelectItem key={city} value={city}>
+                <option key={city} value={city}>
                   {city}
-                </SelectItem>
+                </option>
               ))}
-          </SelectContent>
-        </Select>
+        </FilterSelect>
       )}
 
-      <Select
+      <FilterSelect
+        label={text.distance}
         value={radiusFilter || DEFAULT_SEARCH_RADIUS_KM}
-        onValueChange={(v) => {
+        onChange={(v) => {
           const params = getParamsWithCurrentLocation();
           params.delete("pagina");
           params.set("raio", v);
@@ -1574,18 +1591,12 @@ export default function SearchResults({
           setSearchParams(params);
         }}
       >
-        <SelectTrigger className="w-full h-9 text-sm">
-          <Navigation className="w-3.5 h-3.5 mr-2 text-muted-foreground" />
-          <SelectValue placeholder={text.distance} />
-        </SelectTrigger>
-        <SelectContent>
           {RADIUS_OPTIONS.map((radius) => (
-            <SelectItem key={radius} value={String(radius)}>
+            <option key={radius} value={String(radius)}>
               {text.within} {radius} km
-            </SelectItem>
+            </option>
           ))}
-        </SelectContent>
-      </Select>
+      </FilterSelect>
       <div
         className={`h-9 rounded-md px-3 flex items-center justify-between border transition-colors ${
           isEventMode ? "bg-amber-100 border-amber-500" : "bg-amber-50 border-amber-300"
@@ -1747,14 +1758,18 @@ export default function SearchResults({
             ) : (
             <>
             {showMap && (
-              <div className="mb-8 rounded-xl overflow-hidden border border-border h-[400px]">
-                {fullMapSearchRequest && mapBusinessesLoading ? (
+              <div className="mb-8">
+              <div className="rounded-xl overflow-hidden border border-border h-[400px]">
+                {fullMapSearchRequest && !mapBusinesses && !mapBusinessesError ? (
                   <div className="flex h-full items-center justify-center bg-secondary/30 p-6 text-center">
                     <p className="text-sm text-muted-foreground">{communityText.allMapBusinessesLoading}</p>
                   </div>
-                ) : fullMapSearchRequest && mapBusinessesError ? (
-                  <div className="flex h-full items-center justify-center bg-destructive/5 p-6 text-center">
+                ) : fullMapSearchRequest && mapBusinessesError && !mapBusinesses ? (
+                  <div className="flex h-full flex-col items-center justify-center gap-3 bg-destructive/5 p-6 text-center">
                     <p className="text-sm text-destructive">{mapBusinessesError}</p>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setMapRetry((value) => value + 1)}>
+                      Tentar novamente
+                    </Button>
                   </div>
                 ) : (
                   <MapView
@@ -1763,6 +1778,28 @@ export default function SearchResults({
                     center={mapCenter}
                   />
                 )}
+              </div>
+              {fullMapSearchRequest && mapBusinesses && mapTotal > BUSINESS_MAP_PAGE_SIZE && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm text-muted-foreground">
+                    Página {mapPage} de {Math.ceil(mapTotal / BUSINESS_MAP_PAGE_SIZE)} no mapa
+                  </p>
+                  <div className="flex gap-2">
+                    <Button type="button" variant="outline" size="sm" disabled={mapBusinessesLoading || mapPage === 1} onClick={() => setMapPage((page) => page - 1)}>
+                      Anterior
+                    </Button>
+                    {mapBusinessesError ? (
+                      <Button type="button" variant="outline" size="sm" onClick={() => setMapRetry((value) => value + 1)}>
+                        Tentar novamente
+                      </Button>
+                    ) : (
+                      <Button type="button" variant="outline" size="sm" disabled={mapBusinessesLoading || mapPage * BUSINESS_MAP_PAGE_SIZE >= mapTotal} onClick={() => setMapPage((page) => page + 1)}>
+                        {mapBusinessesLoading ? "Carregando..." : "Próxima"}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              )}
               </div>
             )}
 
@@ -2204,7 +2241,7 @@ export default function SearchResults({
         </div>
 
         <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent overlayClassName="backdrop-blur-none" className="max-h-[90dvh] w-[calc(100vw-2rem)] overflow-y-auto rounded-lg sm:max-w-md">
             <DialogHeader>
               <DialogTitle>{text.filters}</DialogTitle>
             </DialogHeader>

@@ -512,6 +512,11 @@ export async function onBeforeRender(pageContext: PageContext) {
     throw redirect("/marketplace", 301);
   }
 
+  if (pathname === "/busca") {
+    const searchUrl = new URL(pageContext.urlOriginal || "/busca", "http://localhost");
+    throw redirect(`/buscar${searchUrl.search}`, 301);
+  }
+
   if (pathname === "/buscar") {
     const searchUrl = new URL(pageContext.urlOriginal || "/buscar", "http://localhost");
     if (searchUrl.searchParams.get("achadinhos") === "1" || searchUrl.searchParams.has("achadinho")) {
